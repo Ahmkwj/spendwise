@@ -1,34 +1,72 @@
-import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+const List<String> monthNames = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
-DateTime today() => DateUtils.dateOnly(DateTime.now());
+const List<String> shortMonthNames = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
 
-String formatNumber(double amount, {bool cents = false}) {
-  return NumberFormat(cents ? '#,##0.00' : '#,##0').format(amount);
+const List<String> dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+DateTime today() {
+  DateTime now = DateTime.now();
+  return DateTime(now.year, now.month, now.day);
 }
 
-String formatQar(double amount, {bool cents = false}) {
-  return 'QAR ${formatNumber(amount, cents: cents)}';
+String toDatabaseDate(DateTime date) {
+  return date.toString().substring(0, 10);
 }
 
-double? parseAmount(String text) {
-  return double.tryParse(text.replaceAll(',', '').trim());
+String formatNumber(double value) {
+  if (value == value.toInt()) {
+    return value.toInt().toString();
+  }
+  return value.toStringAsFixed(2);
 }
 
-String toDatabaseDate(DateTime date) => DateFormat('yyyy-MM-dd').format(date);
+String formatQar(double amount) {
+  return 'QAR ${formatNumber(amount)}';
+}
+
+String shortDate(DateTime date) {
+  return '${shortMonthNames[date.month - 1]} ${date.day}';
+}
+
+String fullDate(DateTime date) {
+  return '${shortDate(date)}, ${date.year}';
+}
+
+bool isSameDay(DateTime a, DateTime b) {
+  return a.year == b.year && a.month == b.month && a.day == b.day;
+}
 
 String dayLabel(DateTime date) {
-  final now = today();
-  if (DateUtils.isSameDay(date, now)) return 'Today';
-  if (DateUtils.isSameDay(date, now.subtract(const Duration(days: 1)))) {
+  DateTime now = today();
+  if (isSameDay(date, now)) return 'Today';
+  if (isSameDay(date, DateTime(now.year, now.month, now.day - 1))) {
     return 'Yesterday';
   }
-  return DateFormat('EEE, MMM d').format(date);
-}
-
-String dateFieldLabel(DateTime date) {
-  if (DateUtils.isSameDay(date, today())) {
-    return 'Today, ${DateFormat('MMM d').format(date)}';
-  }
-  return DateFormat('MMM d, y').format(date);
+  return '${dayNames[date.weekday - 1]}, ${shortDate(date)}';
 }

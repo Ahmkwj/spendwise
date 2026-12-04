@@ -1,202 +1,146 @@
 import 'package:flutter/material.dart';
 
 import '../models/category.dart';
-import '../models/transaction.dart';
-import '../repositories/category_repository.dart';
-import '../repositories/transaction_repository.dart';
-import '../theme.dart';
+import '../models/expense.dart';
 import '../utils/formatters.dart';
+import '../widgets/expense_tile.dart';
 import '../widgets/group_label.dart';
-import '../widgets/transaction_form.dart';
-import '../widgets/transaction_tile.dart';
-import 'transaction_sheet.dart';
+import 'expense_form_screen.dart';
 
 class TransactionsScreen extends StatefulWidget {
-  const TransactionsScreen({super.key});
+  final List<Expense> expenses;
+  final List<Category> categories;
+  final Function() onChanged;
+
+  const TransactionsScreen({
+    super.key,
+    required this.expenses,
+    required this.categories,
+    required this.onChanged,
+  });
 
   @override
   State<TransactionsScreen> createState() => _TransactionsScreenState();
 }
 
 class _TransactionsScreenState extends State<TransactionsScreen> {
-  static const _filters = ['All', 'This month', 'Not needed'];
+  final searchController = TextEditingController();
 
-  final TransactionRepository _repository = TransactionRepository();
-  bool _isLoading = true;
-  List<Transaction> _transactions = [];
-  List<Category> _categories = [];
-  Transaction? _selected;
-  int _selectedFilter = 0;
-  String _search = '';
+  String search = '';
+
+  int selectedFilter = 0;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void dispose() {
+    searchController.dispose();
+
+    super.dispose();
   }
 
-  Future<void> _load() async {
-    final transactions = await _repository.getAll();
-    final categories = await CategoryRepository().getAll();
-    if (!mounted) return;
-    setState(() {
-      _transactions = transactions;
-      _categories = categories;
-      _selected =
-          transactions.where((t) => t.id == _selected?.id).firstOrNull ??
-          transactions.firstOrNull;
-      _isLoading = false;
-    });
+  bool isVisible(Expense expense) {
+    DateTime now = today();
+
+    if (selectedFilter == 1 &&
+        (expense.date.year != now.year || expense.date.month != now.month)) {
+      return false;
+    }
+
+    if (selectedFilter == 2 && expense.isNeeded) {
+      return false;
+    }
+
+    String text = search.toLowerCase();
+    return expense.title.toLowerCase().contains(text) ||
+        expense.category.name.toLowerCase().contains(text);
   }
 
-  List<Transaction> get _visibleTransactions {
-    final now = today();
-    final query = _search.toLowerCase();
-    return _transactions.where((transaction) {
-      final date = transaction.date;
-      if (_selectedFilter == 1 &&
-          (date.year != now.year || date.month != now.month)) {
-        return false;
+  Future<void> editExpense(Expense expense) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) =>
+            ExpenseFormScreen(categories: widget.categories, expense: expense),
+      ),
+    );
+
+    widget.onChanged();
+  }
+
+  List<Widget> buildRows() {
+    List<Widget> rows = [];
+    String currentDay = '';
+
+    for (Expense expense in widget.expenses) {
+      if (!isVisible(expense)) {
+        continue;
       }
-      if (_selectedFilter == 2 && transaction.isNeeded) return false;
-      return transaction.title.toLowerCase().contains(query) ||
-          transaction.category.name.toLowerCase().contains(query);
-    }).toList();
-  }
 
-  Future<void> _delete(Transaction transaction) async {
-    await _repository.delete(transaction);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Transaction deleted')));
-    _load();
-  }
+      String day = dayLabel(expense.date);
+      if (day != currentDay) {
+        currentDay = day;
+        rows.add(GroupLabel(text: day));
+      }
 
-  Future<void> _saveFromDetails(Transaction transaction) async {
-    await _repository.save(transaction);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Changes saved')));
-    _load();
-  }
+      rows.add(
+        ExpenseTile(
+          expense: expense,
+          onTap: () {
+            editExpense(expense);
+          },
+        ),
+      );
+    }
 
-  Future<void> _openSheet(Transaction transaction) async {
-    if (await showTransactionSheet(context, transaction: transaction)) _load();
+    if (rows.isEmpty) {
+      rows.add(const ListTile(title: Text('No transactions found')));
+    }
+    return rows;
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) return const Center(child: CircularProgressIndicator());
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth < 700) return _buildList(isWide: false);
-        return Row(
-          children: [
-            SizedBox(width: 360, child: _buildList(isWide: true)),
-            const VerticalDivider(width: 1),
-            Expanded(child: _buildDetails()),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildList({required bool isWide}) {
-    final visible = _visibleTransactions;
-    final children = <Widget>[
-      Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 12,
-          children: [
-            SearchBar(
-              hintText: 'Search transactions',
-              leading: const Icon(Icons.search),
-              elevation: const WidgetStatePropertyAll(0),
-              onChanged: (value) => setState(() => _search = value),
-            ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (var i = 0; i < _filters.length; i++)
-                  ChoiceChip(
-                    label: Text(_filters[i]),
-                    selected: i == _selectedFilter,
-                    onSelected: (_) => setState(() => _selectedFilter = i),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      if (visible.isEmpty) const ListTile(title: Text('No transactions found')),
-    ];
-
-    String? currentDay;
-    for (final transaction in visible) {
-      final day = dayLabel(transaction.date);
-      if (day != currentDay) {
-        currentDay = day;
-        children.add(GroupLabel(day));
-      }
-      children.add(_buildRow(transaction, isWide));
-    }
-
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 88),
-      children: children,
-    );
-  }
-
-  Widget _buildRow(Transaction transaction, bool isWide) {
-    return Dismissible(
-      key: ValueKey(transaction.id),
-      direction: DismissDirection.endToStart,
-      onDismissed: (_) {
-        setState(() => _transactions.remove(transaction));
-        _delete(transaction);
-      },
-      background: Container(
-        color: AppColors.danger,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 24),
-        child: const Icon(Icons.delete, color: Colors.white),
-      ),
-      child: TransactionTile(
-        transaction: transaction,
-        selected: isWide && transaction.id == _selected?.id,
-        onTap: () {
-          if (isWide) {
-            setState(() => _selected = transaction);
-          } else {
-            _openSheet(transaction);
-          }
-        },
-      ),
-    );
-  }
-
-  Widget _buildDetails() {
-    final selected = _selected;
-    if (selected == null) {
-      return const Center(child: Text('No transaction selected'));
-    }
-    return ListView(
-      padding: const EdgeInsets.all(24),
+    return Column(
       children: [
-        Text(
-          'Transaction details',
-          style: Theme.of(context).textTheme.titleLarge,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Column(
+            children: [
+              TextField(
+                controller: searchController,
+                decoration: const InputDecoration(
+                  hintText: 'Search transactions',
+                  prefixIcon: Icon(Icons.search),
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (value) {
+                  setState(() {
+                    search = value;
+                  });
+                },
+              ),
+              const SizedBox(height: 8),
+              DropdownButton<int>(
+                value: selectedFilter,
+                isExpanded: true,
+                items: const [
+                  DropdownMenuItem(value: 0, child: Text('All')),
+                  DropdownMenuItem(value: 1, child: Text('This month')),
+                  DropdownMenuItem(value: 2, child: Text('Not needed')),
+                ],
+                onChanged: (value) {
+                  setState(() {
+                    selectedFilter = value!;
+                  });
+                },
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 16),
-        TransactionForm(
-          key: ValueKey(selected.id),
-          categories: _categories,
-          transaction: selected,
-          onSave: _saveFromDetails,
-          onDelete: () => _delete(selected),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 88),
+            children: buildRows(),
+          ),
         ),
       ],
     );

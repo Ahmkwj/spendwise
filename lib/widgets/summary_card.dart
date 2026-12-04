@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 import '../utils/formatters.dart';
+import 'progress_bar.dart';
 
 class SummaryCard extends StatelessWidget {
   final String label;
@@ -9,7 +10,6 @@ class SummaryCard extends StatelessWidget {
   final double budget;
   final String footerStart;
   final String footerEnd;
-  final VoidCallback? onTap;
 
   const SummaryCard({
     super.key,
@@ -18,48 +18,46 @@ class SummaryCard extends StatelessWidget {
     required this.budget,
     required this.footerStart,
     required this.footerEnd,
-    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    const lightText = TextStyle(color: Colors.white70);
-    return Card.filled(
-      color: AppColors.primary,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 8,
+    const TextStyle lightText = TextStyle(color: Colors.white70);
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.primary,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: lightText),
+          const SizedBox(height: 8),
+          Text(
+            formatQar(spent),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 28,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ProgressBar(
+            value: budget == 0 ? 0 : spent / budget,
+            color: Colors.white,
+            backgroundColor: Colors.white24,
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(label, style: lightText),
-              Text(
-                formatQar(spent),
-                style: textTheme.headlineMedium?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              LinearProgressIndicator(
-                value: budget == 0 ? 0 : (spent / budget).clamp(0, 1),
-                minHeight: 8,
-                borderRadius: BorderRadius.circular(4),
-                color: Colors.white,
-                backgroundColor: Colors.white24,
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(footerStart, style: lightText),
-                  Text(footerEnd, style: lightText),
-                ],
-              ),
+              Text(footerStart, style: lightText),
+              Text(footerEnd, style: lightText),
             ],
           ),
-        ),
+        ],
       ),
     );
   }

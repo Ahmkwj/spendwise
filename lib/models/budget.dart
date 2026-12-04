@@ -1,25 +1,21 @@
 import 'category.dart';
 
 class Budget {
-  final int? id;
-  final Category category;
-  final double monthlyLimit;
+  int? id;
+  Category category;
+  double monthlyLimit;
 
-  const Budget({this.id, required this.category, required this.monthlyLimit});
+  Budget({this.id, required this.category, required this.monthlyLimit});
 
-  Map<String, Object?> toMap() {
-    return {
-      'id': id,
-      'category_id': category.id,
-      'monthly_limit': monthlyLimit,
-    };
+  Map<String, dynamic> toMap() {
+    return {'category_id': category.id, 'monthly_limit': monthlyLimit};
   }
 
-  factory Budget.fromMap(Map<String, Object?> map, Category category) {
+  static Budget fromMap(Map<String, dynamic> map, Category category) {
     return Budget(
-      id: map['id'] as int,
+      id: map['id'],
       category: category,
-      monthlyLimit: (map['monthly_limit'] as num).toDouble(),
+      monthlyLimit: map['monthly_limit'],
     );
   }
 }

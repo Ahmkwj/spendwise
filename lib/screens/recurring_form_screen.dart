@@ -1,148 +1,251 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
+import '../database/database_helper.dart';
 import '../models/category.dart';
 import '../models/recurring_payment.dart';
-import '../repositories/category_repository.dart';
-import '../repositories/recurring_repository.dart';
 import '../utils/formatters.dart';
-import '../widgets/form_fields.dart';
+import '../widgets/confirm_dialog.dart';
 
 class RecurringFormScreen extends StatefulWidget {
+  final List<Category> categories;
   final RecurringPayment? payment;
 
-  const RecurringFormScreen({super.key, this.payment});
+  const RecurringFormScreen({
+    super.key,
+    required this.categories,
+    this.payment,
+  });
 
   @override
   State<RecurringFormScreen> createState() => _RecurringFormScreenState();
 }
 
 class _RecurringFormScreenState extends State<RecurringFormScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _repository = RecurringRepository();
-  late final _amountController = TextEditingController(
-    text: widget.payment == null
-        ? ''
-        : formatNumber(widget.payment!.amount, cents: true),
-  );
-  late final _nameController = TextEditingController(
-    text: widget.payment?.name ?? '',
-  );
-  List<Category> _categories = [];
-  late Category? _category = widget.payment?.category;
-  late bool _isMonthly = widget.payment?.isMonthly ?? true;
-  late DateTime _startDate = widget.payment?.nextDate ?? today();
+  final amountController = TextEditingController();
+
+  final nameController = TextEditingController();
+
+  int categoryId = 0;
+
+  bool isMonthly = true;
+
+  DateTime startDate = today();
 
   @override
   void initState() {
     super.initState();
-    _loadCategories();
+
+    categoryId = widget.categories[0].id!;
+
+    if (widget.payment != null) {
+      RecurringPayment payment = widget.payment!;
+      amountController.text = formatNumber(payment.amount);
+      nameController.text = payment.name;
+      categoryId = payment.category.id!;
+      isMonthly = payment.isMonthly;
+      startDate = payment.nextDate;
+    }
   }
 
   @override
   void dispose() {
-    _amountController.dispose();
-    _nameController.dispose();
+    amountController.dispose();
+
+    nameController.dispose();
+
     super.dispose();
   }
 
-  Future<void> _loadCategories() async {
-    final categories = await CategoryRepository().getAll();
-    if (mounted) setState(() => _categories = categories);
+  void showMessage(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    final name = _nameController.text.trim();
-    await _repository.save(
-      RecurringPayment(
-        id: widget.payment?.id,
-        name: name.isEmpty ? _category!.name : name,
-        amount: parseAmount(_amountController.text)!,
-        category: _category!,
-        isMonthly: _isMonthly,
-        nextDate: _startDate,
-      ),
+  List<DropdownMenuItem<int>> categoryItems() {
+    List<DropdownMenuItem<int>> items = [];
+    for (Category category in widget.categories) {
+      items.add(
+        DropdownMenuItem(value: category.id, child: Text(category.name)),
+      );
+    }
+    return items;
+  }
+
+  Future<void> pickDate() async {
+    DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: startDate,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2035),
     );
-    await _repository.addDuePayments();
-    if (mounted) Navigator.pop(context, true);
+
+    if (picked != null) {
+      setState(() {
+        startDate = picked;
+      });
+    }
   }
 
-  Future<void> _delete() async {
-    await _repository.delete(widget.payment!);
-    if (mounted) Navigator.pop(context, true);
+  Future<void> savePayment() async {
+    double? amount = double.tryParse(amountController.text.trim());
+
+    if (amount == null || amount <= 0) {
+      showMessage('Enter an amount greater than 0');
+      return;
+    }
+
+    Category category = findCategory(widget.categories, categoryId);
+
+    String name = nameController.text.trim();
+    if (name.isEmpty) {
+      name = category.name;
+    }
+
+    RecurringPayment payment = RecurringPayment(
+      name: name,
+      amount: amount,
+      category: category,
+      isMonthly: isMonthly,
+      nextDate: startDate,
+    );
+
+    if (widget.payment == null) {
+      await DatabaseHelper.instance.insertRecurringPayment(payment);
+    } else {
+      await DatabaseHelper.instance.updateRecurringPayment(
+        widget.payment!.id!,
+        payment,
+      );
+    }
+
+    await DatabaseHelper.instance.addDuePayments();
+
+    if (!mounted) return;
+
+    showMessage('Recurring payment saved');
+
+    Navigator.pop(context);
+  }
+
+  Future<void> deletePayment() async {
+    bool confirm = await showConfirmDialog(
+      context,
+      'Delete recurring payment',
+      'Are you sure you want to delete this recurring payment?',
+      'Delete',
+    );
+
+    if (!confirm) return;
+
+    await DatabaseHelper.instance.deleteRecurringPayment(widget.payment!.id!);
+
+    if (!mounted) return;
+
+    showMessage('Recurring payment deleted');
+
+    Navigator.pop(context);
+  }
+
+  Widget buildButtons() {
+    Widget saveButton = ElevatedButton(
+      onPressed: savePayment,
+      child: const Text('Save'),
+    );
+
+    if (widget.payment == null) {
+      return saveButton;
+    }
+
+    return Row(
+      children: [
+        Expanded(child: saveButton),
+        const SizedBox(width: 12),
+        Expanded(
+          child: OutlinedButton(
+            onPressed: deletePayment,
+            child: const Text('Delete'),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final startDay = DateFormat('MMM d').format(_startDate);
-    final period = _isMonthly ? 'month' : 'week';
+    String period = isMonthly ? 'month' : 'week';
+
     return Scaffold(
       appBar: AppBar(
-        leading: const CloseButton(),
         title: Text(
           widget.payment == null ? 'New recurring' : 'Edit recurring',
         ),
-        actions: [
-          if (widget.payment != null)
-            IconButton(
-              onPressed: _delete,
-              tooltip: 'Delete',
-              icon: const Icon(Icons.delete_outline),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            controller: amountController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Amount',
+              prefixText: 'QAR ',
+              border: OutlineInputBorder(),
             ),
-          TextButton(onPressed: _save, child: const Text('Save')),
+          ),
+          const SizedBox(height: 16),
+          const Text('Category', style: TextStyle(fontWeight: FontWeight.bold)),
+          DropdownButton<int>(
+            value: categoryId,
+            isExpanded: true,
+            items: categoryItems(),
+            onChanged: (value) {
+              setState(() {
+                categoryId = value!;
+              });
+            },
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: nameController,
+            decoration: const InputDecoration(
+              labelText: 'Description (optional)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('Repeats', style: TextStyle(fontWeight: FontWeight.bold)),
+          DropdownButton<bool>(
+            value: isMonthly,
+            isExpanded: true,
+            items: const [
+              DropdownMenuItem(value: true, child: Text('Monthly')),
+              DropdownMenuItem(value: false, child: Text('Weekly')),
+            ],
+            onChanged: (value) {
+              setState(() {
+                isMonthly = value!;
+              });
+            },
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.calendar_today),
+              title: const Text('Starts on'),
+              subtitle: Text(fullDate(startDate)),
+              trailing: const Icon(Icons.edit),
+              onTap: pickDate,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'The first payment is added on ${shortDate(startDate)}, then every $period on the same day.',
+            style: const TextStyle(fontSize: 12),
+          ),
+          const SizedBox(height: 16),
+          buildButtons(),
         ],
       ),
-      body: _categories.isEmpty
-          ? const Center(child: CircularProgressIndicator())
-          : Form(
-              key: _formKey,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: 16,
-                  children: [
-                    AmountField(controller: _amountController),
-                    CategoryDropdown(
-                      categories: _categories,
-                      value: _category,
-                      onChanged: (category) {
-                        setState(() => _category = category);
-                      },
-                    ),
-                    TextFormField(
-                      controller: _nameController,
-                      decoration: const InputDecoration(
-                        labelText: 'Description (optional)',
-                      ),
-                    ),
-                    LabeledSection(
-                      label: 'Repeats',
-                      child: SegmentedButton<bool>(
-                        segments: const [
-                          ButtonSegment(value: true, label: Text('Monthly')),
-                          ButtonSegment(value: false, label: Text('Weekly')),
-                        ],
-                        selected: {_isMonthly},
-                        onSelectionChanged: (selection) {
-                          setState(() => _isMonthly = selection.first);
-                        },
-                      ),
-                    ),
-                    DateField(
-                      label: 'Starts on',
-                      date: _startDate,
-                      onChanged: (date) => setState(() => _startDate = date),
-                    ),
-                    Text(
-                      'The first payment is added on $startDay, then every $period on the same day.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-            ),
     );
   }
 }

@@ -1,92 +1,148 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../models/budget.dart';
-import '../models/period_insight.dart';
-import '../repositories/budget_repository.dart';
-import '../repositories/settings_repository.dart';
-import '../repositories/transaction_repository.dart';
+import '../models/category.dart';
+import '../models/expense.dart';
+import '../theme.dart';
 import '../utils/formatters.dart';
-import '../widgets/budget_card.dart';
+import '../utils/spending.dart';
+import '../widgets/category_avatar.dart';
+import '../widgets/progress_bar.dart';
 import '../widgets/section_header.dart';
 import '../widgets/summary_card.dart';
-import 'budget_sheet.dart';
+import 'budget_form_screen.dart';
 
-class BudgetsScreen extends StatefulWidget {
-  const BudgetsScreen({super.key});
+class BudgetsScreen extends StatelessWidget {
+  final List<Expense> expenses;
+  final List<Category> categories;
+  final List<Budget> budgets;
+  final double monthlyBudget;
+  final Function() onChanged;
 
-  @override
-  State<BudgetsScreen> createState() => _BudgetsScreenState();
-}
+  const BudgetsScreen({
+    super.key,
+    required this.expenses,
+    required this.categories,
+    required this.budgets,
+    required this.monthlyBudget,
+    required this.onChanged,
+  });
 
-class _BudgetsScreenState extends State<BudgetsScreen> {
-  bool _isLoading = true;
-  List<Budget> _budgets = [];
-  late PeriodInsight _month;
-  double _monthlyBudget = 0;
+  Future<void> openForm(
+    BuildContext context,
+    Budget? budget,
+    double spent,
+  ) async {
+    if (budget == null && budgets.length >= categories.length) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Every category already has a budget')),
+      );
+      return;
+    }
 
-  @override
-  void initState() {
-    super.initState();
-    _load();
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => BudgetFormScreen(
+          categories: categories,
+          budgets: budgets,
+          budget: budget,
+          spent: spent,
+        ),
+      ),
+    );
+
+    onChanged();
   }
 
-  Future<void> _load() async {
-    final budgets = await BudgetRepository().getAll();
-    final transactions = await TransactionRepository().getAll();
-    final monthlyBudget = await SettingsRepository().getMonthlyBudget();
-    if (!mounted) return;
-    setState(() {
-      _budgets = budgets;
-      _month = PeriodInsight.month(transactions, today());
-      _monthlyBudget = monthlyBudget;
-      _isLoading = false;
-    });
-  }
+  Widget buildBudgetCard(BuildContext context, Budget budget, double spent) {
+    double limit = budget.monthlyLimit;
+    double usage = spent / limit;
 
-  double _spentFor(Budget budget) => _month.byCategory[budget.category] ?? 0;
+    Color color = AppColors.primary;
+    if (usage > 1) {
+      color = AppColors.danger;
+    } else if (usage >= 0.9) {
+      color = AppColors.warning;
+    }
 
-  Future<void> _openSheet({Budget? budget}) async {
-    final spent = budget == null ? 0.0 : _spentFor(budget);
-    if (await showBudgetSheet(context, budget: budget, spent: spent)) _load();
+    String detail = '${formatQar(limit - spent)} left';
+    if (spent > limit) {
+      detail = '${formatQar(spent - limit)} over budget';
+    } else if (spent == limit) {
+      detail = 'Fully used';
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(0, 4, 0, 16),
+        child: Column(
+          children: [
+            ListTile(
+              leading: CategoryAvatar(category: budget.category),
+              title: Text(budget.category.name),
+              subtitle: Text(detail),
+              trailing: Text(
+                '${formatNumber(spent)} / ${formatNumber(limit)}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              onTap: () {
+                openForm(context, budget, spent);
+              },
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: ProgressBar(value: usage, color: color),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) return const Center(child: CircularProgressIndicator());
-    final now = today();
-    final monthName = DateFormat('MMMM').format(now);
-    final daysLeft = DateTime(now.year, now.month + 1, 0).day - now.day;
-    final left = _monthlyBudget - _month.total;
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        SummaryCard(
-          label: '$monthName budget',
-          spent: _month.total,
-          budget: _monthlyBudget,
-          footerStart: left >= 0
-              ? '${formatQar(left)} left'
-              : '${formatQar(-left)} over',
-          footerEnd: '$daysLeft days left in $monthName',
-        ),
-        SectionHeader(
-          title: 'Category budgets',
-          actionLabel: 'Add budget',
-          onAction: () => _openSheet(),
-        ),
-        if (_budgets.isEmpty)
-          const ListTile(title: Text('No category budgets yet')),
-        for (final budget in _budgets)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: BudgetCard(
-              budget: budget,
-              spent: _spentFor(budget),
-              onTap: () => _openSheet(budget: budget),
-            ),
-          ),
-      ],
-    );
+    DateTime now = today();
+    String monthName = monthNames[now.month - 1];
+    int daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+    int daysLeft = daysInMonth - now.day;
+
+    List<Expense> monthExpenses = expensesThisMonth(expenses, now);
+    double spent = totalOf(monthExpenses);
+    double left = monthlyBudget - spent;
+
+    List<Widget> children = [
+      SummaryCard(
+        label: '$monthName budget',
+        spent: spent,
+        budget: monthlyBudget,
+        footerStart: left >= 0
+            ? '${formatQar(left)} left'
+            : '${formatQar(-left)} over',
+        footerEnd: '$daysLeft days left in $monthName',
+      ),
+      SectionHeader(
+        title: 'Category budgets',
+        actionLabel: 'Add budget',
+        onAction: () {
+          openForm(context, null, 0);
+        },
+      ),
+    ];
+
+    if (budgets.isEmpty) {
+      children.add(const ListTile(title: Text('No category budgets yet')));
+    }
+
+    for (Budget budget in budgets) {
+      double categorySpent = totalForCategory(
+        monthExpenses,
+        budget.category.id!,
+      );
+      children.add(buildBudgetCard(context, budget, categorySpent));
+      children.add(const SizedBox(height: 8));
+    }
+
+    return ListView(padding: const EdgeInsets.all(16), children: children);
   }
 }

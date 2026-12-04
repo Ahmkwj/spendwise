@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
+import '../database/database_helper.dart';
+import '../models/category.dart';
 import '../models/recurring_payment.dart';
-import '../repositories/recurring_repository.dart';
 import '../utils/formatters.dart';
 import '../widgets/category_avatar.dart';
 import 'recurring_form_screen.dart';
@@ -15,32 +15,41 @@ class RecurringScreen extends StatefulWidget {
 }
 
 class _RecurringScreenState extends State<RecurringScreen> {
-  bool _isLoading = true;
-  List<RecurringPayment> _payments = [];
+  List<Category> categories = [];
+
+  List<RecurringPayment> payments = [];
 
   @override
   void initState() {
     super.initState();
-    _load();
+
+    loadPayments();
   }
 
-  Future<void> _load() async {
-    final payments = await RecurringRepository().getAll();
+  Future<void> loadPayments() async {
+    List<Category> categoryData = await DatabaseHelper.instance.getCategories();
+
+    List<RecurringPayment> paymentData = await DatabaseHelper.instance
+        .getRecurringPayments(categoryData);
+
     if (!mounted) return;
+
     setState(() {
-      _payments = payments;
-      _isLoading = false;
+      categories = categoryData;
+      payments = paymentData;
     });
   }
 
-  Future<void> _openForm({RecurringPayment? payment}) async {
-    final changed = await Navigator.push<bool>(
+  Future<void> openForm(RecurringPayment? payment) async {
+    await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => RecurringFormScreen(payment: payment),
+        builder: (context) =>
+            RecurringFormScreen(categories: categories, payment: payment),
       ),
     );
-    if (changed == true) _load();
+
+    loadPayments();
   }
 
   @override
@@ -48,40 +57,49 @@ class _RecurringScreenState extends State<RecurringScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Recurring')),
       floatingActionButton: FloatingActionButton(
-        onPressed: () => _openForm(),
+        onPressed: () {
+          openForm(null);
+        },
         child: const Icon(Icons.add),
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.only(bottom: 88),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Card.filled(
-                    color: Theme.of(context).colorScheme.primaryContainer,
-                    child: const ListTile(
-                      leading: Icon(Icons.info_outline),
-                      title: Text(
-                        'Spendwise adds these automatically when they’re due.',
-                      ),
-                    ),
-                  ),
+      body: Column(
+        children: [
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Card(
+              child: ListTile(
+                leading: Icon(Icons.info_outline),
+                title: Text(
+                  'Spendwise adds these automatically when they\'re due.',
                 ),
-                if (_payments.isEmpty)
-                  const ListTile(title: Text('No recurring payments yet')),
-                for (final payment in _payments)
-                  ListTile(
-                    leading: CategoryAvatar(category: payment.category),
-                    title: Text(payment.name),
-                    subtitle: Text(
-                      '${payment.isMonthly ? 'Monthly' : 'Weekly'} · Next: ${DateFormat('MMM d').format(payment.nextDate)}',
-                    ),
-                    trailing: Text(formatQar(payment.amount)),
-                    onTap: () => _openForm(payment: payment),
-                  ),
-              ],
+              ),
             ),
+          ),
+          Expanded(
+            child: payments.isEmpty
+                ? const Center(child: Text('No recurring payments yet'))
+                : ListView.builder(
+                    padding: const EdgeInsets.only(bottom: 88),
+                    itemCount: payments.length,
+                    itemBuilder: (context, index) {
+                      RecurringPayment payment = payments[index];
+
+                      return ListTile(
+                        leading: CategoryAvatar(category: payment.category),
+                        title: Text(payment.name),
+                        subtitle: Text(
+                          '${payment.isMonthly ? 'Monthly' : 'Weekly'} · Next: ${shortDate(payment.nextDate)}',
+                        ),
+                        trailing: Text(formatQar(payment.amount)),
+                        onTap: () {
+                          openForm(payment);
+                        },
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }

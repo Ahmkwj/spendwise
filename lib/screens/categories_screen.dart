@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../database/database_helper.dart';
 import '../models/category.dart';
-import '../models/transaction.dart';
-import '../repositories/category_repository.dart';
-import '../repositories/transaction_repository.dart';
+import '../models/expense.dart';
 import '../utils/formatters.dart';
+import '../utils/spending.dart';
 import '../widgets/category_avatar.dart';
-import 'category_dialog.dart';
+import 'category_form_screen.dart';
 
 class CategoriesScreen extends StatefulWidget {
   const CategoriesScreen({super.key});
@@ -16,39 +16,54 @@ class CategoriesScreen extends StatefulWidget {
 }
 
 class _CategoriesScreenState extends State<CategoriesScreen> {
-  bool _isLoading = true;
-  List<Category> _categories = [];
-  List<Transaction> _thisMonth = [];
+  List<Category> categories = [];
+
+  List<Expense> monthExpenses = [];
 
   @override
   void initState() {
     super.initState();
-    _load();
+
+    loadCategories();
   }
 
-  Future<void> _load() async {
-    final categories = await CategoryRepository().getAll();
-    final transactions = await TransactionRepository().getAll();
-    final now = today();
+  Future<void> loadCategories() async {
+    List<Category> categoryData = await DatabaseHelper.instance.getCategories();
+
+    List<Expense> expenseData = await DatabaseHelper.instance.getExpenses(
+      categoryData,
+    );
+
     if (!mounted) return;
+
     setState(() {
-      _categories = categories;
-      _thisMonth = transactions
-          .where((t) => t.date.year == now.year && t.date.month == now.month)
-          .toList();
-      _isLoading = false;
+      categories = categoryData;
+      monthExpenses = expensesThisMonth(expenseData, today());
     });
   }
 
-  String _countLabel(Category category) {
-    final count = _thisMonth.where((t) => t.category == category).length;
+  String countLabel(Category category) {
+    int count = 0;
+    for (Expense expense in monthExpenses) {
+      if (expense.category.id == category.id) {
+        count++;
+      }
+    }
+
     if (count == 0) return 'No transactions this month';
     if (count == 1) return '1 transaction this month';
     return '$count transactions this month';
   }
 
-  Future<void> _openDialog({Category? category}) async {
-    if (await showCategoryDialog(context, category: category) != null) _load();
+  Future<void> openForm(Category? category) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => CategoryFormScreen(category: category),
+      ),
+    );
+
+    loadCategories();
   }
 
   @override
@@ -56,30 +71,40 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Categories')),
       floatingActionButton: FloatingActionButton(
-        onPressed: () => _openDialog(),
+        onPressed: () {
+          openForm(null);
+        },
         child: const Icon(Icons.add),
       ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.only(bottom: 88),
-              children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
-                  child: Text(
-                    'Tap a category to rename it or change its color and icon.',
-                  ),
-                ),
-                for (final category in _categories)
-                  ListTile(
-                    leading: CategoryAvatar(category: category),
-                    title: Text(category.name),
-                    subtitle: Text(_countLabel(category)),
-                    trailing: const Icon(Icons.edit_outlined),
-                    onTap: () => _openDialog(category: category),
-                  ),
-              ],
+      body: Column(
+        children: [
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'Tap a category to rename it or change its color and icon.',
             ),
+          ),
+          Expanded(
+            child: ListView.builder(
+              padding: const EdgeInsets.only(bottom: 88),
+              itemCount: categories.length,
+              itemBuilder: (context, index) {
+                Category category = categories[index];
+
+                return ListTile(
+                  leading: CategoryAvatar(category: category),
+                  title: Text(category.name),
+                  subtitle: Text(countLabel(category)),
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: () {
+                    openForm(category);
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

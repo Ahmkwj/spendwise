@@ -1,226 +1,120 @@
-import 'package:sqflite/sqflite.dart' show DatabaseExecutor;
+import 'package:sqflite/sqflite.dart';
 
-import '../models/budget.dart';
-import '../models/category.dart';
-import '../models/recurring_payment.dart';
-import '../models/transaction.dart';
-import '../theme.dart';
 import '../utils/formatters.dart';
 
-class SampleData {
-  static final defaultCategories = [
-    Category(
-      name: 'Rent & Bills',
-      iconName: 'bills',
-      colorValue: AppColors.bills.toARGB32(),
-    ),
-    Category(
-      name: 'Food & Groceries',
-      iconName: 'food',
-      colorValue: AppColors.food.toARGB32(),
-    ),
-    Category(
-      name: 'Transport',
-      iconName: 'transport',
-      colorValue: AppColors.transport.toARGB32(),
-    ),
-    Category(
-      name: 'Shopping',
-      iconName: 'shopping',
-      colorValue: AppColors.shopping.toARGB32(),
-    ),
-    Category(
-      name: 'Entertainment',
-      iconName: 'entertainment',
-      colorValue: AppColors.entertainment.toARGB32(),
-    ),
-    Category(
-      name: 'Health',
-      iconName: 'health',
-      colorValue: AppColors.health.toARGB32(),
-    ),
-    Category(
-      name: 'Other',
-      iconName: 'other',
-      colorValue: AppColors.other.toARGB32(),
-    ),
+const int bills = 1;
+const int food = 2;
+const int transport = 3;
+const int shopping = 4;
+const int entertainment = 5;
+const int health = 6;
+
+Future<void> insertDefaultCategories(Database db) async {
+  List<String> names = [
+    'Rent & Bills',
+    'Food & Groceries',
+    'Transport',
+    'Shopping',
+    'Entertainment',
+    'Health',
+    'Other',
   ];
 
-  static Future<Map<String, Category>> insertCategories(
-    DatabaseExecutor db,
-  ) async {
-    final saved = <String, Category>{};
-    for (final category in defaultCategories) {
-      final id = await db.insert('categories', category.toMap());
-      saved[category.name] = category.withId(id);
-    }
-    return saved;
+  for (int i = 0; i < names.length; i++) {
+    await db.insert('categories', {'name': names[i], 'icon': i, 'color': i});
   }
+}
 
-  static Future<void> insertAll(DatabaseExecutor db) async {
-    final categories = await insertCategories(db);
-    final now = today();
-    DateTime daysAgo(int days) => DateTime(now.year, now.month, now.day - days);
-    DateTime nextDayOfMonth(int day) => now.day < day
-        ? DateTime(now.year, now.month, day)
-        : DateTime(now.year, now.month + 1, day);
+DateTime daysAgo(int days) {
+  DateTime now = today();
+  return DateTime(now.year, now.month, now.day - days);
+}
 
-    await db.insert('settings', {'key': 'monthly_budget', 'value': '6000'});
-
-    final budgets = [
-      Budget(category: categories['Rent & Bills']!, monthlyLimit: 2800),
-      Budget(category: categories['Food & Groceries']!, monthlyLimit: 900),
-      Budget(category: categories['Transport']!, monthlyLimit: 500),
-      Budget(category: categories['Shopping']!, monthlyLimit: 300),
-      Budget(category: categories['Entertainment']!, monthlyLimit: 300),
-    ];
-    for (final budget in budgets) {
-      await db.insert('budgets', budget.toMap());
-    }
-
-    final transactions = [
-      Transaction(
-        title: 'Talabat order',
-        amount: 64,
-        category: categories['Food & Groceries']!,
-        date: daysAgo(0),
-        isNeeded: false,
-      ),
-      Transaction(
-        title: 'Metro card top-up',
-        amount: 30,
-        category: categories['Transport']!,
-        date: daysAgo(0),
-        isNeeded: true,
-      ),
-      Transaction(
-        title: 'Carrefour',
-        amount: 186,
-        category: categories['Food & Groceries']!,
-        date: daysAgo(1),
-        isNeeded: true,
-      ),
-      Transaction(
-        title: 'Uber',
-        amount: 42,
-        category: categories['Transport']!,
-        date: daysAgo(1),
-        isNeeded: true,
-      ),
-      Transaction(
-        title: 'H&M',
-        amount: 220,
-        category: categories['Shopping']!,
-        date: daysAgo(2),
-        isNeeded: false,
-      ),
-      Transaction(
-        title: 'Starbucks',
-        amount: 28,
-        category: categories['Food & Groceries']!,
-        date: daysAgo(2),
-        isNeeded: false,
-      ),
-      Transaction(
-        title: 'Cinema tickets',
-        amount: 80,
-        category: categories['Entertainment']!,
-        date: daysAgo(4),
-        isNeeded: false,
-      ),
-      Transaction(
-        title: 'Lulu Hypermarket',
-        amount: 240,
-        category: categories['Food & Groceries']!,
-        date: daysAgo(5),
-        isNeeded: true,
-      ),
-      Transaction(
-        title: 'Pharmacy',
-        amount: 55,
-        category: categories['Health']!,
-        date: daysAgo(6),
-        isNeeded: true,
-      ),
-      Transaction(
-        title: 'Electricity bill',
-        amount: 300,
-        category: categories['Rent & Bills']!,
-        date: daysAgo(9),
-        isNeeded: true,
-      ),
-      Transaction(
-        title: 'Karwa taxi',
-        amount: 35,
-        category: categories['Transport']!,
-        date: daysAgo(11),
-        isNeeded: true,
-      ),
-      Transaction(
-        title: 'Zara',
-        amount: 160,
-        category: categories['Shopping']!,
-        date: daysAgo(13),
-        isNeeded: false,
-      ),
-      Transaction(
-        title: 'Monoprix',
-        amount: 120,
-        category: categories['Food & Groceries']!,
-        date: daysAgo(16),
-        isNeeded: true,
-      ),
-      Transaction(
-        title: 'Rent',
-        amount: 2500,
-        category: categories['Rent & Bills']!,
-        date: daysAgo(now.day - 1),
-        isNeeded: true,
-      ),
-    ];
-    for (final transaction in transactions) {
-      await db.insert('transactions', transaction.toMap());
-    }
-
-    final payments = [
-      RecurringPayment(
-        name: 'Rent',
-        amount: 2500,
-        category: categories['Rent & Bills']!,
-        isMonthly: true,
-        nextDate: nextDayOfMonth(1),
-      ),
-      RecurringPayment(
-        name: 'Internet',
-        amount: 150,
-        category: categories['Rent & Bills']!,
-        isMonthly: true,
-        nextDate: nextDayOfMonth(5),
-      ),
-      RecurringPayment(
-        name: 'Phone bill',
-        amount: 150,
-        category: categories['Rent & Bills']!,
-        isMonthly: true,
-        nextDate: nextDayOfMonth(10),
-      ),
-      RecurringPayment(
-        name: 'Netflix',
-        amount: 39,
-        category: categories['Entertainment']!,
-        isMonthly: true,
-        nextDate: nextDayOfMonth(12),
-      ),
-      RecurringPayment(
-        name: 'Metro pass',
-        amount: 30,
-        category: categories['Transport']!,
-        isMonthly: false,
-        nextDate: daysAgo(-3),
-      ),
-    ];
-    for (final payment in payments) {
-      await db.insert('recurring_payments', payment.toMap());
-    }
+DateTime nextDayOfMonth(int day) {
+  DateTime now = today();
+  if (now.day < day) {
+    return DateTime(now.year, now.month, day);
   }
+  return DateTime(now.year, now.month + 1, day);
+}
+
+Future<void> addExpense(
+  Database db,
+  String title,
+  double amount,
+  int categoryId,
+  int days,
+  bool isNeeded,
+) async {
+  await db.insert('transactions', {
+    'title': title,
+    'amount': amount,
+    'category_id': categoryId,
+    'date': toDatabaseDate(daysAgo(days)),
+    'is_needed': isNeeded ? 1 : 0,
+  });
+}
+
+Future<void> addBudget(Database db, int categoryId, double limit) async {
+  await db.insert('budgets', {
+    'category_id': categoryId,
+    'monthly_limit': limit,
+  });
+}
+
+Future<void> addRecurring(
+  Database db,
+  String name,
+  double amount,
+  int categoryId,
+  bool isMonthly,
+  DateTime nextDate,
+) async {
+  await db.insert('recurring_payments', {
+    'name': name,
+    'amount': amount,
+    'category_id': categoryId,
+    'is_monthly': isMonthly ? 1 : 0,
+    'next_date': toDatabaseDate(nextDate),
+  });
+}
+
+Future<void> insertSampleData(Database db) async {
+  await insertDefaultCategories(db);
+
+  await db.insert('settings', {'key': 'monthly_budget', 'value': '6000'});
+
+  await addBudget(db, bills, 2800);
+  await addBudget(db, food, 900);
+  await addBudget(db, transport, 500);
+  await addBudget(db, shopping, 300);
+  await addBudget(db, entertainment, 300);
+
+  await addExpense(db, 'Talabat order', 64, food, 0, false);
+  await addExpense(db, 'Metro card top-up', 30, transport, 0, true);
+  await addExpense(db, 'Carrefour', 186, food, 1, true);
+  await addExpense(db, 'Uber', 42, transport, 1, true);
+  await addExpense(db, 'H&M', 220, shopping, 2, false);
+  await addExpense(db, 'Starbucks', 28, food, 2, false);
+  await addExpense(db, 'Cinema tickets', 80, entertainment, 4, false);
+  await addExpense(db, 'Lulu Hypermarket', 240, food, 5, true);
+  await addExpense(db, 'Pharmacy', 55, health, 6, true);
+  await addExpense(db, 'Electricity bill', 300, bills, 9, true);
+  await addExpense(db, 'Karwa taxi', 35, transport, 11, true);
+  await addExpense(db, 'Zara', 160, shopping, 13, false);
+  await addExpense(db, 'Monoprix', 120, food, 16, true);
+  await addExpense(db, 'Rent', 2500, bills, today().day - 1, true);
+
+  await addRecurring(db, 'Rent', 2500, bills, true, nextDayOfMonth(1));
+  await addRecurring(db, 'Internet', 150, bills, true, nextDayOfMonth(5));
+  await addRecurring(db, 'Phone bill', 150, bills, true, nextDayOfMonth(10));
+  await addRecurring(
+    db,
+    'Netflix',
+    39,
+    entertainment,
+    true,
+    nextDayOfMonth(12),
+  );
+  await addRecurring(db, 'Metro pass', 30, transport, false, daysAgo(-3));
 }

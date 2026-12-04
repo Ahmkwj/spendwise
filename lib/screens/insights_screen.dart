@@ -1,43 +1,25 @@
 import 'package:flutter/material.dart';
 
-import '../models/period_insight.dart';
-import '../repositories/transaction_repository.dart';
+import '../models/category.dart';
+import '../models/expense.dart';
 import '../theme.dart';
 import '../utils/formatters.dart';
-import '../widgets/category_chart.dart';
-import '../widgets/spending_bar_chart.dart';
+import '../utils/spending.dart';
+import '../widgets/progress_bar.dart';
+import '../widgets/spending_bars.dart';
 
-class InsightsScreen extends StatefulWidget {
-  const InsightsScreen({super.key});
+class InsightsScreen extends StatelessWidget {
+  final List<Expense> expenses;
+  final List<Category> categories;
 
-  @override
-  State<InsightsScreen> createState() => _InsightsScreenState();
-}
-
-class _InsightsScreenState extends State<InsightsScreen> {
-  bool _isLoading = true;
-  late PeriodInsight _week;
-  late PeriodInsight _month;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final transactions = await TransactionRepository().getAll();
-    if (!mounted) return;
-    setState(() {
-      _week = PeriodInsight.week(transactions, today());
-      _month = PeriodInsight.month(transactions, today());
-      _isLoading = false;
-    });
-  }
+  const InsightsScreen({
+    super.key,
+    required this.expenses,
+    required this.categories,
+  });
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) return const Center(child: CircularProgressIndicator());
     return DefaultTabController(
       length: 2,
       child: Column(
@@ -51,8 +33,16 @@ class _InsightsScreenState extends State<InsightsScreen> {
           Expanded(
             child: TabBarView(
               children: [
-                _PeriodView(insight: _week),
-                _PeriodView(insight: _month),
+                PeriodView(
+                  isWeek: true,
+                  expenses: expenses,
+                  categories: categories,
+                ),
+                PeriodView(
+                  isWeek: false,
+                  expenses: expenses,
+                  categories: categories,
+                ),
               ],
             ),
           ),
@@ -62,40 +52,177 @@ class _InsightsScreenState extends State<InsightsScreen> {
   }
 }
 
-class _PeriodView extends StatelessWidget {
-  final PeriodInsight insight;
+class PeriodView extends StatelessWidget {
+  final bool isWeek;
+  final List<Expense> expenses;
+  final List<Category> categories;
 
-  const _PeriodView({required this.insight});
+  const PeriodView({
+    super.key,
+    required this.isWeek,
+    required this.expenses,
+    required this.categories,
+  });
+
+  Widget buildCard(String title, Widget child) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 16),
+              child,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget buildCategoryList(List<CategoryTotal> totals, double total) {
+    if (totals.isEmpty) {
+      return const Text('No spending in this period yet');
+    }
+
+    List<Widget> rows = [];
+    for (CategoryTotal item in totals) {
+      rows.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.circle, size: 12, color: item.category.color),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(item.category.name)),
+                  Text(formatQar(item.amount)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ProgressBar(
+                value: item.amount / total,
+                color: item.category.color,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Column(children: rows);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final trendColor = insight.isUp ? AppColors.danger : AppColors.success;
-    final topNotNeeded = insight.topNotNeeded;
+    DateTime now = today();
+    DateTime start;
+    DateTime end;
+    DateTime previousStart;
+    String title;
+    String dateRange;
+    String compareLabel;
+    String barsTitle;
+    List<String> barLabels = [];
+    List<double> barValues = [];
+
+    if (isWeek) {
+      start = DateTime(now.year, now.month, now.day - 6);
+      end = DateTime(now.year, now.month, now.day + 1);
+      previousStart = DateTime(start.year, start.month, start.day - 7);
+      title = 'Spent this week';
+      dateRange = '${shortDate(start)} - ${shortDate(now)}';
+      compareLabel = 'last week';
+      barsTitle = 'Daily spending';
+    } else {
+      start = DateTime(now.year, now.month, 1);
+      end = DateTime(now.year, now.month + 1, 1);
+      previousStart = DateTime(now.year, now.month - 1, 1);
+      title = 'Spent this month';
+      dateRange = '${monthNames[now.month - 1]} ${now.year}';
+      compareLabel = monthNames[previousStart.month - 1];
+      barsTitle = 'Weekly spending';
+    }
+
+    List<Expense> current = expensesBetween(expenses, start, end);
+    double total = totalOf(current);
+    double previousTotal = totalOf(
+      expensesBetween(expenses, previousStart, start),
+    );
+
+    if (isWeek) {
+      for (int i = 0; i < 7; i++) {
+        DateTime day = DateTime(start.year, start.month, start.day + i);
+        DateTime nextDay = DateTime(day.year, day.month, day.day + 1);
+        barLabels.add(dayNames[day.weekday - 1]);
+        barValues.add(totalOf(expensesBetween(current, day, nextDay)));
+      }
+    } else {
+      for (int week = 0; week < 5; week++) {
+        DateTime weekStart = DateTime(now.year, now.month, 1 + week * 7);
+        DateTime weekEnd = DateTime(now.year, now.month, 8 + week * 7);
+        barLabels.add('W${week + 1}');
+        barValues.add(totalOf(expensesBetween(current, weekStart, weekEnd)));
+      }
+    }
+
+    bool isUp = total > previousTotal;
+    Color trendColor = isUp ? AppColors.danger : AppColors.success;
+    String trendText = 'No data for $compareLabel';
+    if (previousTotal > 0) {
+      double change = (total - previousTotal) / previousTotal * 100;
+      trendText = '${change.abs().round()}% vs $compareLabel';
+    }
+
+    List<Expense> notNeeded = notNeededExpenses(current);
+    double notNeededTotal = totalOf(notNeeded);
+    double neededTotal = total - notNeededTotal;
+    List<CategoryTotal> notNeededTotals = categoryTotals(notNeeded, categories);
+    String topNotNeeded = 'No not-needed spending in this period';
+    if (notNeededTotals.isNotEmpty) {
+      topNotNeeded =
+          'Most not-needed spending: ${notNeededTotals[0].category.name}';
+    }
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Card.outlined(
+        Card(
           child: ListTile(
-            title: Text(insight.totalLabel),
-            subtitle: Text(insight.periodLabel),
+            title: Text(title),
+            subtitle: Text(dateRange),
             trailing: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(formatQar(insight.total), style: textTheme.titleMedium),
+                Text(
+                  formatQar(total),
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
-                  spacing: 4,
                   children: [
                     Icon(
-                      insight.isUp ? Icons.trending_up : Icons.trending_down,
+                      isUp ? Icons.trending_up : Icons.trending_down,
                       size: 16,
                       color: trendColor,
                     ),
+                    const SizedBox(width: 4),
                     Text(
-                      insight.trendText,
-                      style: textTheme.bodySmall?.copyWith(color: trendColor),
+                      trendText,
+                      style: TextStyle(fontSize: 12, color: trendColor),
                     ),
                   ],
                 ),
@@ -103,79 +230,43 @@ class _PeriodView extends StatelessWidget {
             ),
           ),
         ),
-        _ChartCard(
-          title: 'By category',
-          child: insight.byCategory.isEmpty
-              ? const Text('No spending in this period yet')
-              : CategoryChart(amounts: insight.byCategory),
+        buildCard(
+          'By category',
+          buildCategoryList(categoryTotals(current, categories), total),
         ),
-        _ChartCard(
-          title: insight.barsTitle,
-          child: SpendingBarChart(
-            labels: insight.barLabels,
-            values: insight.barValues,
-          ),
+        buildCard(
+          barsTitle,
+          SpendingBars(labels: barLabels, values: barValues),
         ),
-        _ChartCard(
-          title: 'Needed vs not needed',
-          child: Column(
+        buildCard(
+          'Needed vs not needed',
+          Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 8,
             children: [
-              LinearProgressIndicator(
-                value: insight.total == 0 ? 0 : insight.needed / insight.total,
-                minHeight: 10,
-                borderRadius: BorderRadius.circular(5),
+              ProgressBar(
+                value: total == 0 ? 0 : neededTotal / total,
                 color: AppColors.primary,
-                backgroundColor: insight.total == 0 ? null : AppColors.warning,
+                backgroundColor: total == 0
+                    ? AppColors.track
+                    : AppColors.warning,
               ),
+              const SizedBox(height: 8),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Needed ${formatQar(insight.needed)}'),
+                  Text('Needed ${formatQar(neededTotal)}'),
                   Text(
-                    'Not needed ${formatQar(insight.notNeeded)}',
+                    'Not needed ${formatQar(notNeededTotal)}',
                     style: const TextStyle(color: AppColors.warningText),
                   ),
                 ],
               ),
-              Text(
-                topNotNeeded == null
-                    ? 'No not-needed spending in this period'
-                    : 'Most not-needed spending: ${topNotNeeded.name}',
-                style: textTheme.bodySmall,
-              ),
+              const SizedBox(height: 8),
+              Text(topNotNeeded, style: const TextStyle(fontSize: 12)),
             ],
           ),
         ),
       ],
-    );
-  }
-}
-
-class _ChartCard extends StatelessWidget {
-  final String title;
-  final Widget child;
-
-  const _ChartCard({required this.title, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Card.outlined(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 16,
-            children: [
-              Text(title, style: Theme.of(context).textTheme.titleMedium),
-              child,
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

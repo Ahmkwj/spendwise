@@ -10,9 +10,8 @@ class CategoryAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return CircleAvatar(
-      backgroundColor: category.color.withValues(alpha: 0.15),
-      foregroundColor: category.color,
-      child: Icon(category.icon, size: 20),
+      backgroundColor: category.color,
+      child: Icon(category.icon, color: Colors.white, size: 20),
     );
   }
 }

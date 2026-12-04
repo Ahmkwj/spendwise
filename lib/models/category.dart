@@ -3,47 +3,41 @@ import 'package:flutter/material.dart';
 import '../theme.dart';
 
 class Category {
-  final int? id;
-  final String name;
-  final String iconName;
-  final int colorValue;
+  int? id;
+  String name;
+  int iconIndex;
+  int colorIndex;
 
-  const Category({
+  Category({
     this.id,
     required this.name,
-    required this.iconName,
-    required this.colorValue,
+    required this.iconIndex,
+    required this.colorIndex,
   });
 
-  IconData get icon => CategoryStyles.icons[iconName] ?? Icons.label;
+  IconData get icon => CategoryStyles.icons[iconIndex];
 
-  Color get color => Color(colorValue);
+  Color get color => CategoryStyles.colors[colorIndex];
 
-  Category withId(int newId) {
+  Map<String, dynamic> toMap() {
+    return {'name': name, 'icon': iconIndex, 'color': colorIndex};
+  }
+
+  static Category fromMap(Map<String, dynamic> map) {
     return Category(
-      id: newId,
-      name: name,
-      iconName: iconName,
-      colorValue: colorValue,
+      id: map['id'],
+      name: map['name'],
+      iconIndex: map['icon'],
+      colorIndex: map['color'],
     );
   }
+}
 
-  Map<String, Object?> toMap() {
-    return {'id': id, 'name': name, 'icon': iconName, 'color': colorValue};
+Category findCategory(List<Category> categories, int id) {
+  for (Category category in categories) {
+    if (category.id == id) {
+      return category;
+    }
   }
-
-  factory Category.fromMap(Map<String, Object?> map) {
-    return Category(
-      id: map['id'] as int,
-      name: map['name'] as String,
-      iconName: map['icon'] as String,
-      colorValue: map['color'] as int,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) => other is Category && other.id == id;
-
-  @override
-  int get hashCode => id.hashCode;
+  return categories[0];
 }

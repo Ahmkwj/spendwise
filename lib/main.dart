@@ -1,24 +1,25 @@
 import 'package:flutter/material.dart';
 
-import 'repositories/recurring_repository.dart';
 import 'screens/main_screen.dart';
 import 'theme.dart';
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await RecurringRepository().addDuePayments();
-  runApp(const SpendwiseApp());
+void main() {
+  runApp(const MyApp());
 }
 
-class SpendwiseApp extends StatelessWidget {
-  const SpendwiseApp({super.key});
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Spendwise',
       debugShowCheckedModeBanner: false,
-      theme: appTheme,
+      title: 'Spendwise',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: AppColors.primary),
+        scaffoldBackgroundColor: AppColors.background,
+        useMaterial3: true,
+      ),
       home: const MainScreen(),
     );
   }

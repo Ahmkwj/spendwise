@@ -1,10 +1,17 @@
 import 'package:flutter/material.dart';
 
-import 'app_drawer.dart';
+import '../database/database_helper.dart';
+import '../models/budget.dart';
+import '../models/category.dart';
+import '../models/expense.dart';
+import '../theme.dart';
 import 'budgets_screen.dart';
+import 'categories_screen.dart';
+import 'expense_form_screen.dart';
 import 'home_screen.dart';
 import 'insights_screen.dart';
-import 'transaction_sheet.dart';
+import 'recurring_screen.dart';
+import 'settings_screen.dart';
 import 'transactions_screen.dart';
 
 class MainScreen extends StatefulWidget {
@@ -15,73 +22,202 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
-  static const _titles = ['Spendwise', 'Transactions', 'Budgets', 'Insights'];
+  final List<String> titles = [
+    'Spendwise',
+    'Transactions',
+    'Budgets',
+    'Insights',
+  ];
 
-  int _selectedTab = 0;
-  int _dataVersion = 0;
+  int selectedTab = 0;
 
-  void _openTab(int index) {
-    setState(() => _selectedTab = index);
+  List<Category> categories = [];
+
+  List<Expense> expenses = [];
+
+  List<Budget> budgets = [];
+
+  double monthlyBudget = 0;
+
+  @override
+  void initState() {
+    super.initState();
+
+    loadData();
   }
 
-  void _reload() {
-    setState(() => _dataVersion++);
+  Future<void> loadData() async {
+    await DatabaseHelper.instance.addDuePayments();
+
+    List<Category> categoryData = await DatabaseHelper.instance.getCategories();
+
+    List<Expense> expenseData = await DatabaseHelper.instance.getExpenses(
+      categoryData,
+    );
+
+    List<Budget> budgetData = await DatabaseHelper.instance.getBudgets(
+      categoryData,
+    );
+
+    double budget = await DatabaseHelper.instance.getMonthlyBudget();
+
+    if (!mounted) return;
+
+    setState(() {
+      categories = categoryData;
+      expenses = expenseData;
+      budgets = budgetData;
+      monthlyBudget = budget;
+    });
   }
 
-  Future<void> _addTransaction() async {
-    if (await showTransactionSheet(context)) _reload();
+  void openTab(int index) {
+    setState(() {
+      selectedTab = index;
+    });
   }
 
-  Widget _buildTab() {
-    switch (_selectedTab) {
-      case 1:
-        return const TransactionsScreen();
-      case 2:
-        return const BudgetsScreen();
-      case 3:
-        return const InsightsScreen();
-      default:
-        return HomeScreen(onOpenTab: _openTab);
+  Future<void> openScreen(Widget screen) async {
+    Navigator.pop(context);
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => screen),
+    );
+
+    loadData();
+  }
+
+  Future<void> addExpense() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ExpenseFormScreen(categories: categories),
+      ),
+    );
+
+    loadData();
+  }
+
+  Widget buildBody() {
+    if (selectedTab == 1) {
+      return TransactionsScreen(
+        expenses: expenses,
+        categories: categories,
+        onChanged: loadData,
+      );
     }
+    if (selectedTab == 2) {
+      return BudgetsScreen(
+        expenses: expenses,
+        categories: categories,
+        budgets: budgets,
+        monthlyBudget: monthlyBudget,
+        onChanged: loadData,
+      );
+    }
+    if (selectedTab == 3) {
+      return InsightsScreen(expenses: expenses, categories: categories);
+    }
+    return HomeScreen(
+      expenses: expenses,
+      categories: categories,
+      monthlyBudget: monthlyBudget,
+      onOpenTab: openTab,
+      onChanged: loadData,
+    );
+  }
+
+  Widget buildDrawer() {
+    return Drawer(
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          const DrawerHeader(
+            decoration: BoxDecoration(color: AppColors.primary),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                CircleAvatar(
+                  backgroundColor: Colors.white,
+                  child: Icon(
+                    Icons.account_balance_wallet,
+                    color: AppColors.primary,
+                  ),
+                ),
+                SizedBox(height: 12),
+                Text(
+                  'Spendwise',
+                  style: TextStyle(color: Colors.white, fontSize: 22),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'Track smarter, spend wiser',
+                  style: TextStyle(color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.category_outlined),
+            title: const Text('Categories'),
+            onTap: () {
+              openScreen(const CategoriesScreen());
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.repeat),
+            title: const Text('Recurring'),
+            onTap: () {
+              openScreen(const RecurringScreen());
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.settings_outlined),
+            title: const Text('Settings'),
+            onTap: () {
+              openScreen(const SettingsScreen());
+            },
+          ),
+          const Divider(),
+          const ListTile(
+            leading: Icon(Icons.info_outline),
+            title: Text('Version 1.0.0'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(_titles[_selectedTab])),
-      drawer: AppDrawer(onDataChanged: _reload),
-      body: KeyedSubtree(
-        key: ValueKey('$_selectedTab-$_dataVersion'),
-        child: _buildTab(),
-      ),
-      floatingActionButton: _selectedTab < 2
+      appBar: AppBar(title: Text(titles[selectedTab])),
+      drawer: buildDrawer(),
+      body: buildBody(),
+      floatingActionButton: selectedTab < 2
           ? FloatingActionButton(
-              onPressed: _addTransaction,
+              onPressed: addExpense,
               child: const Icon(Icons.add),
             )
           : null,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedTab,
-        onDestinationSelected: _openTab,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.list_alt_outlined),
-            selectedIcon: Icon(Icons.list_alt),
+      bottomNavigationBar: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
+        currentIndex: selectedTab,
+        onTap: openTab,
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.list_alt),
             label: 'Transactions',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.account_balance_wallet_outlined),
-            selectedIcon: Icon(Icons.account_balance_wallet),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.account_balance_wallet),
             label: 'Budgets',
           ),
-          NavigationDestination(
-            icon: Icon(Icons.pie_chart_outline),
-            selectedIcon: Icon(Icons.pie_chart),
+          BottomNavigationBarItem(
+            icon: Icon(Icons.pie_chart),
             label: 'Insights',
           ),
         ],

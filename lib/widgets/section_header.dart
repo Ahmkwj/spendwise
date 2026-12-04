@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 class SectionHeader extends StatelessWidget {
   final String title;
   final String actionLabel;
-  final VoidCallback onAction;
+  final Function() onAction;
 
   const SectionHeader({
     super.key,
@@ -19,7 +19,10 @@ class SectionHeader extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
           ),
           TextButton(onPressed: onAction, child: Text(actionLabel)),
         ],
